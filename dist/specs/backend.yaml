@@ -1,0 +1,973 @@
+openapi: 3.1.1
+info:
+  title: Backend API
+  version: 1.1.0
+  description: API for the backend service
+servers:
+  - url: /api/v1
+tags:
+  - name: Prediction
+  - name: Study
+  - name: Settings
+  - name: Organizations
+  - name: Users
+  - name: System
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    OrganizationRequest:
+      type: object
+      properties:
+        nodeName:
+          type: string
+          description: Default settings node for the organization
+        orgName:
+          type: string
+          description: Unique human readable identifier for this organization
+      required: [nodeName, orgName]
+      additionalProperties: false
+      example:
+        nodeName: root.au.sonic
+        orgName: sonic
+    ReadOrganizationResponse:
+      type: object
+      properties:
+        orgId:
+          type: string
+          description: Unique machine readable organization identifier
+        orgName:
+          type: string
+          description: Unique human readable identifier for this organization
+        nodeName:
+          type: string
+          description: Root settings node for the organization
+      example:
+        orgId: org_ovLQqieIdk4jvuHy
+        orgName: sonic
+        nodeName: root.au.sonic
+      required: [orgId, orgName, nodeName]
+    CreateOrganizationResponse:
+      type: object
+      properties:
+        orgId:
+          type: string
+          description: Unique identifier for the organization from the auth service
+        orgName:
+          type: string
+          description: Human readable name of the organization from the auth service
+        description:
+          type: string
+          description: Optional description of the organization
+        orchestratorClientId:
+          type: string
+          description: Auth0 Orchestrator client ID
+        orchestratorClientSecret:
+          type: string
+          description: Auth0 Orchestrator client secret
+      required:
+        - orgId
+        - orgName
+        - orchestratorClientId
+        - orchestratorClientSecret
+    SsoTicketResponse:
+      type: object
+      properties:
+        ticket:
+          type: string
+          description: The URL for the created ticket
+      required: [ticket]
+    UserRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+        password:
+          type: string
+          description: User's password
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+          description: User's assigned roles
+      required: [email, password, roles]
+      additionalProperties: false
+      example:
+        email: user@example.com
+        password: supersecret123
+        roles: [regular]
+    RoleCollectionRequest:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+          description: Roles to assign/remove from user
+      required: [roles]
+      additionalProperties: false
+      example:
+        roles: [site_admin, regular]
+    PredictionRequest:
+      type: object
+      properties:
+        modelTypes:
+          type: array
+          items:
+            type: string
+            enum: [ctc, cxr, ctb]
+          description: List of model types for the prediction
+        studyInstanceUid:
+          type: string
+          description: Unique identifier for the study instance
+      required: [modelTypes, studyInstanceUid]
+      additionalProperties: false
+      example:
+        modelTypes: [ctc]
+        studyInstanceUid: '1.2.3.4.5'
+    RenderedPredictionRequest:
+      type: object
+      properties:
+        studyInstanceUid:
+          type: string
+          description: Unique identifier for the study instance
+        rendering:
+          type: string
+          enum: [viewer, ado, notification]
+          description: Rendering type for the prediction
+        subType:
+          type: string
+          enum: [desktop_viewer, secondary_capture, gsps, web_viewer, triage]
+          description: |
+            Subtype for the rendering. Valid combinations:
+            - rendering=viewer → subType: web_viewer | desktop_viewer
+            - rendering=ado → subType: secondary_capture | gsps
+            - rendering=notification → subType: triage
+      required: [rendering, studyInstanceUid, subType]
+      additionalProperties: false
+      example:
+        studyInstanceUid: '1.2.3.4.5'
+        rendering: viewer
+        subType: desktop_viewer
+    SettingsResponse:
+      type: object
+      properties:
+        # The JSend pattern requires status and data
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          description: Contextual settings data
+    StudyDeleteResponse:
+      type: object
+      properties:
+        inferenceRecordsDeletedCount:
+          type: integer
+          description: Number of inference records deleted
+        resultsGenerationRecordsDeletedCount:
+          type: integer
+          description: Number of results generation records deleted
+      required: [inferenceRecordsDeletedCount, resultsGenerationRecordsDeletedCount]
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [error]
+        message:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+        code:
+          type: integer
+          format: int32
+      required: [status, message]
+    FailResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [fail]
+        data:
+          type: object
+      required: [status, data]
+    SuccessResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+      required:
+        - status
+        - data
+    Role:
+      type: string
+      enum: [site_admin, regular]
+      description: User's role
+
+    TriageModelType:
+      type: string
+      description: |
+        The AI model type used for triage processing. CXR Chest X-Ray, CTB CT Brain, CTC CT Chest.
+        Note: V2 Triage is currently supported for CTC only.
+      enum: [CXR, CTB, CTC]
+      example: CTC
+    TriagePredictionStatusCode:
+      type: string
+      description: Status of the AI prediction processing. COMPLETED success, COMPLETED_ERROR error.
+      enum: [COMPLETED, COMPLETED_ERROR]
+    TriagePredictionStatus:
+      type: object
+      description: |
+        Indicates whether AI processing completed successfully or with errors.
+        When status is COMPLETED, message contains success description. When COMPLETED_ERROR, errorCode and message describe the failure.
+      required: [status, message]
+      properties:
+        status:
+          $ref: '#/components/schemas/TriagePredictionStatusCode'
+        errorCode:
+          type: string
+          description: Error code indicating the type of failure. Present only when status is COMPLETED_ERROR.
+          example: E1101
+        message:
+          type: string
+          description: Human-readable message describing the processing outcome.
+          example: AI Processing complete
+    TriageProductDetails:
+      type: object
+      description: Product details of the Integration Adapter and AI container.
+      required: [udi, containerVersion]
+      properties:
+        udi:
+          type: string
+          nullable: true
+          description: Unique device identifier for the Annalise Integration Adapter.
+          example: "*+G140ANNALISEENTP10/$$7IA3.1.0G*"
+        containerVersion:
+          type: string
+          description: The version of the AI container used for processing.
+          example: "ai-container-ctc:1.3.2-20250731"
+    TriageStudyEligibility:
+      type: object
+      description: |
+        Information about the study's eligibility for AI processing.
+        Present when predictionStatus.status is COMPLETED. May be absent when COMPLETED_ERROR.
+      required: [studyMessage]
+      properties:
+        studyMessage:
+          type: string
+          description: Human-readable message describing the eligibility outcome.
+          example: "At least one series is eligible for both Aortic Syndrome and Pulmonary Embolism"
+    TriagePriority:
+      type: object
+      required: [priority, rank]
+      properties:
+        priority:
+          type: string
+          description: Priority value as per worklist system configuration.
+          example: PRIORITY
+        rank:
+          type: integer
+          format: int32
+          description: Rank of the priority. Smaller value means higher priority (0-indexed).
+          example: 0
+    TriageFinding:
+      type: object
+      description: A finding within a FindingGroup. The priority is inherited from the parent group.
+      required: [finding, displayOrder]
+      properties:
+        finding:
+          type: string
+          description: Human-readable label of the finding, translated to the configured language.
+          example: "Airspace opacification"
+        displayOrder:
+          type: integer
+          format: int32
+          description: Display order within its group. Smaller value means displayed higher.
+          example: 0
+    TriageFindingGroup:
+      type: object
+      description: A group of findings sharing the same priority level.
+      required: [priority, groupDisplayOrder, findings]
+      properties:
+        priority:
+          type: string
+          description: The priority level for this group of findings.
+          example: PRIORITY
+        groupDisplayOrder:
+          type: integer
+          format: int32
+          description: Display order of this group (0-indexed). Smaller value means displayed higher.
+          example: 0
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/TriageFinding'
+    TriageAllTriageFindings:
+      type: object
+      description: |
+        Contains all triage findings grouped into present (detected) and absent (not detected) categories.
+        Both arrays may be empty if no findings were detected or evaluated.
+      required: [presentFindings, absentFindings]
+      properties:
+        presentFindings:
+          type: array
+          description: Findings that were detected (relevant) by the AI model.
+          items:
+            $ref: '#/components/schemas/TriageFindingGroup'
+        absentFindings:
+          type: array
+          description: Findings that were evaluated but not detected by the AI model.
+          items:
+            $ref: '#/components/schemas/TriageFindingGroup'
+    TriageNested:
+      type: object
+      description: |
+        Triage findings and priorities for a study.
+        Present when predictionStatus.status is COMPLETED. Absent when COMPLETED_ERROR.
+      required: [priorities, allTriageFindings]
+      properties:
+        priorities:
+          type: array
+          description: Priority mapping for the worklist system. Ordered by rank (index 0 = highest).
+          items:
+            $ref: '#/components/schemas/TriagePriority'
+        allTriageFindings:
+          $ref: '#/components/schemas/TriageAllTriageFindings'
+    TriageWithPriorityFinding:
+      type: object
+      description: A finding with its own priority value. Used at root level (highestPriorityFinding).
+      required: [finding, priority, displayOrder]
+      properties:
+        finding:
+          type: string
+          description: Human-readable label of the finding.
+          example: "Airspace opacification"
+        priority:
+          type: string
+          description: The priority of this finding.
+          example: PRIORITY
+        displayOrder:
+          type: integer
+          format: int32
+          example: 0
+    TriagePatient:
+      type: object
+      description: Patient object. Inclusion is configured in Integration Adapter.
+      required: [patientId]
+      properties:
+        issuerOfPatientId:
+          type: string
+          description: Issuer of the Patient ID. DICOM tag (0010,0021).
+          x-dicom-tag: "(0010,0021)"
+          example: "Some^Hospital"
+        patientId:
+          type: string
+          description: Primary identifier for patient. DICOM tag (0010,0020).
+          x-dicom-tag: "(0010,0020)"
+          example: "patient-12345"
+        patientName:
+          type: string
+          description: Patient's Full Name. DICOM tag (0010,0010).
+          x-dicom-tag: "(0010,0010)"
+          example: "John^Smith"
+        patientDob:
+          type: string
+          description: Patient's Date of Birth. DICOM tag (0010,0030) YYYYMMDD.
+          x-dicom-tag: "(0010,0030)"
+          example: "19820101"
+        patientSex:
+          type: string
+          description: Patient's Sex. DICOM tag (0010,0040).
+          x-dicom-tag: "(0010,0040)"
+          example: M
+    TriageResult:
+      type: object
+      description: |
+        Root structure of the triage JSON payload (after Mustache rendering).
+        This is the shape of the parsed notificationTemplate when subType=triage.
+      required: [predictionStatus, productDetails, modelType, studyInstanceUid, accessionNumber]
+      properties:
+        predictionStatus:
+          $ref: '#/components/schemas/TriagePredictionStatus'
+        productDetails:
+          $ref: '#/components/schemas/TriageProductDetails'
+        studyEligibility:
+          $ref: '#/components/schemas/TriageStudyEligibility'
+        modelType:
+          $ref: '#/components/schemas/TriageModelType'
+        studyInstanceUid:
+          type: string
+          description: PACS identifier for the Study. DICOM tag (0020,000D).
+          x-dicom-tag: "(0020,000D)"
+          example: "1.2.36.1.2001.1005.78.60.299632603931472796"
+        highestPriorityFinding:
+          description: |
+            The highest priority finding. Present only when status is COMPLETED and findings exist.
+            Absent when status is COMPLETED_ERROR.
+          allOf:
+            - $ref: '#/components/schemas/TriageWithPriorityFinding'
+        priority:
+          type: string
+          description: |
+            Overall top priority for the study. Present only when status is COMPLETED and findings exist.
+            Absent when status is COMPLETED_ERROR.
+          example: PRIORITY
+        triage:
+          $ref: '#/components/schemas/TriageNested'
+        accessionNumber:
+          type: string
+          description: RIS Identifier for Study. DICOM tag (0008,0050).
+          x-dicom-tag: "(0008,0050)"
+          example: "1.2.3.4.5.6"
+        institutionName:
+          type: string
+          description: Institution where study was performed. DICOM tag (0008,0080).
+          x-dicom-tag: "(0008,0080)"
+          example: "Good^Health^Hospital"
+        procedureCodes:
+          type: array
+          description: Optional. Present when DICOM tag (0008,1032) exists. CodeValue^CodeMeaning^CodingSchemeDesignator.
+          x-dicom-tag: "(0008,1032)"
+          items:
+            type: string
+            example: "XRCHE^X-Ray Chest^SECTRA"
+        studyId:
+          type: string
+          description: Study ID. DICOM tag (0020,0010).
+          x-dicom-tag: "(0020,0010)"
+          example: "the-study-id"
+        requestedTime:
+          type: string
+          format: date-time
+          example: "2017-07-21T17:32:28Z"
+        referringPhysicianName:
+          type: string
+          description: Referring Physician's Name. DICOM tag (0008,0090).
+          x-dicom-tag: "(0008,0090)"
+          example: "Dr. Who"
+        patient:
+          $ref: '#/components/schemas/TriagePatient'
+
+    NotificationPayload:
+      type: object
+      required: [notificationTemplate]
+      description: |
+        Response payload for notification rendering (e.g. triage).
+        When subType=triage, the parsed/rendered notificationTemplate conforms to TriageResult.
+      properties:
+        notificationTemplate:
+          type: string
+          description: |
+            JSON string with Mustache placeholders for PHI. When rendered yields TriageResult.
+            Placeholders: karl.(0008,0050), karl.(0008,0080), karl.(0010,0020), karl.(0010,0021),
+            karl.(0010,0010), karl.(0010,0030), karl.(0010,0040), karl.(0020,0010), karl.(0008,0090),
+            karl.(0008,1032), requestedTime.
+        predictionRequestId:
+          type: string
+          description: ID of the prediction request.
+        renderedPredictionRequestId:
+          type: string
+          description: ID of this rendered prediction request.
+    AdoRgPayload:
+      type: object
+      description: Response payload for ADO rendering (secondary_capture, gsps).
+      required: [predictionRequestId, renderedPredictionRequestId, studyInstanceUid, series]
+      properties:
+        predictionRequestId:
+          type: string
+        renderedPredictionRequestId:
+          type: string
+        studyInstanceUid:
+          type: string
+        series:
+          type: array
+          items:
+            type: object
+            required: [seriesInstanceUid, instances]
+            properties:
+              seriesInstanceUid:
+                type: string
+              instances:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    sopInstanceUid:
+                      type: string
+    ViewerRgPayload:
+      type: object
+      description: |
+        Response payload for viewer rendering (web_viewer, desktop_viewer).
+        Structure varies by model type (CTC, CXR, CTB). Contains seriesDetails, findings, etc.
+      additionalProperties: true
+    RenderedPredictionSuccessResponse:
+      type: object
+      description: |
+        Success response for rendered-prediction. The data shape depends on rendering and subType:
+        - rendering=notification, subType=triage -> NotificationPayload
+        - rendering=ado -> AdoRgPayload
+        - rendering=viewer -> ViewerRgPayload
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/NotificationPayload'
+            - $ref: '#/components/schemas/AdoRgPayload'
+            - $ref: '#/components/schemas/ViewerRgPayload'
+
+paths:
+  /prediction:
+    post:
+      summary: Submit a prediction request
+      description: Accepts a prediction request with specified model types and a study instance UID
+      operationId: makePrediction
+      tags: [Prediction]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PredictionRequest'
+      responses:
+        '200':
+          description: Prediction request successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /rendered-prediction:
+    post:
+      summary: Render a prediction result
+      description: |
+        Request to render a prediction for a study instance UID.
+        Response data shape varies by rendering and subType (see examples).
+      operationId: renderPrediction
+      tags: [Prediction]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenderedPredictionRequest'
+      responses:
+        '200':
+          description: Render request successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenderedPredictionSuccessResponse'
+              examples:
+                triage:
+                  summary: Triage (rendering=notification, subType=triage)
+                  value:
+                    status: success
+                    data:
+                      notificationTemplate: '{"predictionStatus":{"status":"COMPLETED","message":"AI Processing complete"},"productDetails":{"udi":"*+G140HAIRADXSUITECTC20/$$7CTC-2.0.09*","containerVersion":"ai-container-ctc:2.0.0"},"studyEligibility":{"studyMessage":"At least one series is eligible for both Aortic Syndrome and Pulmonary Embolism"},"modelType":"CTC","studyInstanceUid":"1.2.36.1.2001.1005.78.60.299632603931472796","highestPriorityFinding":{"finding":"Airspace opacification","priority":"PRIORITY","displayOrder":0},"priority":"PRIORITY","triage":{"priorities":[{"priority":"PRIORITY","rank":0},{"priority":"CRITICAL","rank":1}],"allTriageFindings":{"presentFindings":[{"priority":"PRIORITY","groupDisplayOrder":0,"findings":[{"finding":"Airspace opacification","displayOrder":0},{"finding":"Coronary calcification","displayOrder":1}]},{"priority":"CRITICAL","groupDisplayOrder":1,"findings":[{"finding":"Bone lesion","displayOrder":0},{"finding":"Lung nodule/mass","displayOrder":1}]}],"absentFindings":[{"priority":"CRITICAL","groupDisplayOrder":1,"findings":[{"finding":"Adrenal lesion","displayOrder":0},{"finding":"Liver lesion","displayOrder":1}]}]}},"accessionNumber":"{{{karl.(0008,0050)}}}","institutionName":"{{{karl.(0008,0080)}}}","studyId":"{{{karl.(0020,0010)}}}","requestedTime":"{{{requestedTime}}}","referringPhysicianName":"{{{karl.(0008,0090)}}}","patient":{"patientId":"{{{karl.(0010,0020)}}}","patientName":"{{{karl.(0010,0010)}}}","patientDob":"{{{karl.(0010,0030)}}}","patientSex":"{{{karl.(0010,0040)}}}"}}'
+                      predictionRequestId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      renderedPredictionRequestId: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                ado:
+                  summary: ADO (rendering=ado, subType=secondary_capture)
+                  value:
+                    status: success
+                    data:
+                      predictionRequestId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      renderedPredictionRequestId: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                      studyInstanceUid: 1.2.3.4.5
+                      series:
+                        - seriesInstanceUid: 1.2.3.4.5.1
+                          instances:
+                            - sopInstanceUid: 1.2.3.4.5.1.1
+                            - sopInstanceUid: 1.2.3.4.5.1.2
+                viewer:
+                  summary: Viewer (rendering=viewer, subType=desktop_viewer)
+                  value:
+                    status: success
+                    data:
+                      predictionRequestId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      renderedPredictionRequestId: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                      studyInstanceUid: 1.2.3.4.5
+                      modelType: ctc
+                      seriesDetails: []
+                      findings: []
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /study/{studyInstanceUid}:
+    delete:
+      summary: Delete a study
+      description: Deletes a study and associated records. Requires a reason for deletion.
+      operationId: deleteStudy
+      tags: [Study]
+      parameters:
+        - in: path
+          name: studyInstanceUid
+          required: true
+          schema:
+            type: string
+          description: Identifier for the study instance
+        - in: query
+          name: reason
+          required: true
+          schema:
+            type: string
+          description: Reason for deleting the study
+      responses:
+        '200':
+          description: Study deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - properties:
+                      data:
+                        $ref: '#/components/schemas/StudyDeleteResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /settings:
+    get:
+      summary: Get user settings
+      description: Retrieves settings for the current user
+      operationId: getUserSettings
+      tags: [Settings]
+      parameters:
+        - in: query
+          name: context
+          required: true
+          schema:
+            type: string
+          description: Context of the settings lookup
+      responses:
+        '200':
+          description: Settings retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations:
+    post:
+      summary: Create an organization
+      description: Creates a new organization record, Auth0 org, and DICOM store
+      operationId: createOrganization
+      tags: [Organizations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationRequest'
+      responses:
+        '200':
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - properties:
+                      data:
+                        $ref: '#/components/schemas/CreateOrganizationResponse'
+        '400':
+          description: Bad request - validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Standard error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{org_id}:
+    get:
+      summary: Get an organization
+      description: Retrieves an organization record including organization metadata
+      operationId: readOrganization
+      tags: [Organizations]
+      parameters:
+        - in: path
+          name: org_id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the organization
+      responses:
+        '200':
+          description: Organization
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - properties:
+                      data:
+                        $ref: '#/components/schemas/ReadOrganizationResponse'
+        'default':
+          description: Standard error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /organizations/{org_id}/sso:
+    post:
+      summary: Create org SSO ticket
+      description: Start organization SSO connection process
+      operationId: createOrgSsoTicket
+      tags: [Organizations]
+      parameters:
+        - in: path
+          name: org_id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the organization
+      responses:
+        '200':
+          description: SSO ticket created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - properties:
+                      data:
+                        $ref: '#/components/schemas/SsoTicketResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{org_id}/members:
+    post:
+      summary: Add member to organization
+      description: Adds a new user as a member of an organization
+      operationId: addOrgMember
+      tags: [Users]
+      parameters:
+        - in: path
+          name: org_id
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRequest'
+      responses:
+        '200':
+          description: Member added
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - properties:
+                      data:
+                        $ref: '#/components/schemas/CreateOrganizationResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{org_id}/members/{user_id}/roles:
+    post:
+      summary: Add roles to user
+      description: Add roles to a specified user for this organization
+      operationId: addRolesToUser
+      tags: [Users]
+      parameters:
+        - in: path
+          name: org_id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: user_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleCollectionRequest'
+      responses:
+        '200':
+          description: Roles added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      summary: Remove roles from user
+      description: Remove roles from a specified user
+      operationId: removeRolesFromUser
+      tags: [Users]
+      parameters:
+        - in: path
+          name: org_id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: user_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleCollectionRequest'
+      responses:
+        '200':
+          description: Roles removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailResponse'
+        'default':
+          description: Error occurred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /readyz:
+    get:
+      summary: Readiness check
+      description: Checks readiness of backend service
+      operationId: getReadiness
+      tags: [System]
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '503':
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /healthz:
+    get:
+      summary: Health check
+      description: Checks health of backend service
+      operationId: getHealth
+      tags: [System]
+      responses:
+        '200':
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+
