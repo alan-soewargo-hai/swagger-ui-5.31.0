@@ -173,7 +173,7 @@
     "open": "^10.1.0",
     "open-cli": "=8.0.0",
     "postcss": "^8.5.3",
-    "postcss-loader": "^8.1.1",
+    "postcss-loader": "^8.2.0",
     "postcss-preset-env": "^10.1.6",
     "postcss-scss": "^4.0.9",
     "prettier": "^3.5.3",
